@@ -13,7 +13,7 @@ permissions:
 jobs:
   build:
     name: Gradle build and test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
       postgres:
@@ -54,6 +54,8 @@ jobs:
       - name: Install Chromium for Playwright
         run: bash ./gradlew --no-daemon installPlaywright
       - name: Build and run tests
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
         run: bash ./gradlew --no-daemon build
       - name: Upload test report
         if: ${{ !cancelled() }}
