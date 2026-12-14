@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable;
 import org.springframework.web.client.RestClient;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -18,11 +19,12 @@ import com.malgeum.geo.dto.ScrapedData;
  * 입력 형식이 유효한지, 그리고 AI가 실제로 어떤 응답을 주는지 눈으로 확인하기 위한 수동(라이브) 테스트다.
  *
  * Mock 서버가 아닌 실제 네트워크 호출이므로, AI 서버가 켜져 있고 Tailscale로 접근 가능할 때만
- * 개별 실행할 것 (전체 테스트 스위트에 포함하고 싶지 않다면 다시 @Disabled를 붙이면 된다).
+ * 개별 실행한다. CI에서는 이 테스트를 건너뛴다.
  *
  * log.info 대신 System.out을 쓰는 이유: Gradle 기본 로그 레벨(--info 없이)에서는
  * log.info가 콘솔에 보이지 않아 응답 내용을 놓치기 쉽다.
  */
+@DisabledIfEnvironmentVariable(named = "CI", matches = "true")
 class GeoAiServerLiveTest {
 
     // application.yaml 의 ai.server.base-url 과 동일한 값.

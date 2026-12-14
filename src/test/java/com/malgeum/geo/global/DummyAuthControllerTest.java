@@ -11,10 +11,13 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.malgeum.geo.global.auth.JwtTokenProvider;
+import com.malgeum.geo.global.auth.OAuth2LoginSuccessHandler;
 import com.malgeum.geo.global.config.SecurityConfig;
 import com.malgeum.geo.global.filter.JwtAuthenticationFilter;
+import com.malgeum.geo.service.CustomOAuth2UserService;
 
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -22,7 +25,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 
 //JWT 및 SecurityConfig Mock 테스트
-@WebMvcTest(DummyAuthController.class)
+@WebMvcTest(controllers = DummyAuthController.class, properties = {
+        "app.frontend-base-url=http://localhost:3000",
+        "spring.security.oauth2.client.registration.google.client-id=test-client",
+        "spring.security.oauth2.client.registration.google.client-secret=test-secret",
+        "spring.security.oauth2.client.registration.google.redirect-uri={baseUrl}/login/oauth2/code/{registrationId}"
+})
 @Import({ SecurityConfig.class, JwtAuthenticationFilter.class })
 public class DummyAuthControllerTest {
     @Autowired
@@ -34,27 +42,29 @@ public class DummyAuthControllerTest {
     @MockitoBean
     private JwtTokenProvider jwtTokenProvider;
 
+    @MockitoBean
+    private OAuth2LoginSuccessHandler oAuth2LoginSuccessHandler;
+
+    @MockitoBean
+    private CustomOAuth2UserService customOAuth2UserService;
+
     @Test
-    @DisplayName("JWT 토큰 없이 보안 API에 접근하면 401(또는 403) 에러가 나야 한다.")
+    @DisplayName("JWT 토큰 없이 보안 API에 접근하면 401 응답을 받는다.")
     void accessSecuredApiWithoutToken_ShouldFail() throws Exception {
         // given: 텅 빈 헤더 (토큰 없음)
 
         // when & then: 가짜 Postman으로 GET 요청을 날리고 결과를 검증합니다.
-        mockMvc.perform(get("/api/v1/test/secured"))
+        mockMvc.perform(get("/api/v1/auth/secured"))
                 .andExpect(status().isUnauthorized()); // 401 코드가 떨어지는지 기대(Expect)함
     }
 
     @Test
-    @DisplayName("가짜 로그인 API를 호출하면 임시 JWT 토큰을 발급 받아야한다.")
-    void dummy_fake_login() throws Exception {
-        // given: 가짜 JwtTokenProvider가 "1"라는 아이디를 받으면 "fake-jwt-token"을 주도록
-        // 조작(Stubbing)합니다.
-        given(jwtTokenProvider.generateToken("1", List.of("ROLE_USER"))).willReturn("fake-jwt-token");
-
-        // when & then: 가짜 Postman으로 POST 요청을 날리고 결과를 검증합니다.
+    @DisplayName("인증 없이 더미 로그인 API에 접근하면 토큰을 발급하지 않는다.")
+    void dummyLoginWithoutAuthentication_ShouldFail() throws Exception {
         mockMvc.perform(post("/api/v1/auth/dummy-login"))
-                .andExpect(status().isOk())
-                .andExpect(content().string("fake-jwt-token"));
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(jwtTokenProvider);
     }
 
     @Test

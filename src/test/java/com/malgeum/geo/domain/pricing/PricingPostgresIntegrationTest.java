@@ -44,7 +44,7 @@ import com.malgeum.geo.global.common.ApiException;
 @EnabledIfEnvironmentVariable(named = "PRICING_TEST_DB_URL", matches = "jdbc:postgresql:.*")
 @DataJpaTest(properties = {
         "spring.datasource.url=${PRICING_TEST_DB_URL}", "spring.datasource.username=pricing_test",
-        "spring.datasource.password=", "spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect",
+        "spring.datasource.password=${PRICING_TEST_DB_PASSWORD:}", "spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect",
         "spring.datasource.driver-class-name=org.postgresql.Driver",
         "spring.jpa.hibernate.ddl-auto=create-drop"
 }, showSql = false)

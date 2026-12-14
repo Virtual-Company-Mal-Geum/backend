@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -30,6 +31,7 @@ public class GeoScrapingServiceTest {
     private final GeoScrapingService geoScrapingService = new GeoScrapingService();
 
     @Test
+    @DisabledIfEnvironmentVariable(named = "CI", matches = "true")
     @DisplayName("실제 웹사이트에 접속하여 본문 텍스트와 JSON-LD를 성공적으로 추출해야 한다.")
     void extractDataForAi_WithRealUrl_ShouldReturnScrapedData() throws Exception {
         // given: 타겟 URL 설정
@@ -61,6 +63,7 @@ public class GeoScrapingServiceTest {
 
     //Swagger 특성상 이스케이프('\') 문자가 내부 따옴표마다 있어야한다. 따라서, Swagger를 통한 테스트 전용 복붙 출력
     @Test
+    @DisabledIfEnvironmentVariable(named = "CI", matches = "true")
     @DisplayName("AI 서버 Swagger에 붙여넣을 payload 생성")
     void makePayloadForAiServerSwagger() throws Exception {
         ObjectMapper objectMapper = new ObjectMapper();

@@ -63,3 +63,11 @@ tasks.withType<Test> {
 		showStandardStreams = true
 	}
 }
+
+tasks.register<JavaExec>("installPlaywright") {
+	group = "verification"
+	description = "Installs Chromium and its system dependencies for Playwright tests."
+	classpath = sourceSets.test.get().runtimeClasspath
+	mainClass.set("com.microsoft.playwright.CLI")
+	args("install", "--with-deps", "chromium")
+}

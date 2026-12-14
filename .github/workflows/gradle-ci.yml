@@ -1,0 +1,68 @@
+name: Java CI with Gradle
+
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Gradle build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: geomini_test
+          POSTGRES_USER: pricing_test
+          POSTGRES_PASSWORD: geomini_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pricing_test -d geomini_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PRICING_TEST_DB_URL: jdbc:postgresql://localhost:5432/geomini_test
+      PRICING_TEST_DB_PASSWORD: geomini_ci
+      MIGRATION_TEST_DB_URL: jdbc:postgresql://localhost:5432/geomini_test
+      MIGRATION_TEST_DB_USER: pricing_test
+      MIGRATION_TEST_DB_PASSWORD: geomini_ci
+      DB_URL: jdbc:postgresql://localhost:5432/geomini_test
+      DB_USERNAME: pricing_test
+      DB_PASSWORD: geomini_ci
+      GOOGLE_CLIENT_ID: ci-client
+      GOOGLE_CLIENT_SECRET: ci-client-secret
+      APP_BASE_URL: http://localhost:8080
+      FRONTEND_BASE_URL: http://localhost:3000
+      JWT_SECRET: Z2VvbWluaS1jaS10ZXN0LWtleS1mb3Itand0LXNpZ25pbmc=
+      AI_SERVER_BASE_URL: http://localhost:18081
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@017a9effdb900e5b5b2fddfb590a105619dca3c3 # v4.4.2
+      - name: Install Chromium for Playwright
+        run: bash ./gradlew --no-daemon installPlaywright
+      - name: Build and run tests
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: bash ./gradlew --no-daemon build
+      - name: Upload test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-test-report
+          path: |
+            build/reports/tests/test
+            build/test-results/test
+          if-no-files-found: ignore
