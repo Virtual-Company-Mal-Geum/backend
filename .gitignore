@@ -38,6 +38,7 @@ out/
 
 *.yml
 *.yaml
+!/.coderabbit.yaml
 application.yaml
 *.xml
 *.log
