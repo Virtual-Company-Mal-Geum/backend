@@ -19,6 +19,8 @@ import com.malgeum.geo.domain.domain.order.entity.Order;
 import com.malgeum.geo.domain.domain.order.repository.OrderRepository;
 import com.malgeum.geo.global.common.ApiException;
 import com.malgeum.geo.global.common.DataNotFoundException;
+import com.malgeum.geo.global.security.UnsafeUrlException;
+import com.malgeum.geo.global.security.UrlSafetyValidator;
 import com.malgeum.geo.domain.pricing.account.service.PricingService;
 import com.malgeum.geo.domain.pricing.academy.entity.Academy;
 import com.malgeum.geo.domain.domain.order.entity.PartnerOrder;
@@ -92,6 +94,7 @@ public class OrderService {
 
         Client client = clientRepository.findById(clientId)
                 .orElseThrow(() -> new IllegalArgumentException("유효하지 않은 고객입니다."));
+        validateTargetUrl(orderRequest.targetUrl());
         Order order = createOrder(client, orderRequest);
         Academy academy = pricingService.authorizeOrder(order, orderRequest.improvementSource());
         Order savedOrder = orderRepository.save(order);
@@ -101,6 +104,16 @@ public class OrderService {
         log.info("[OrderService] 새로운 분석 주문 접수 완료 - OrderID: {}", savedOrder.getId());
 
         return savedOrder;
+    }
+
+    // 크레딧 차감 전에 명백히 잘못된 URL(file://, localhost, 사설 IP 리터럴 등)을 거절한다.
+    // DNS 해석 결과 검사는 스크래핑 시점(GeoScrapingService)에서 리다이렉트마다 다시 한다.
+    private void validateTargetUrl(String targetUrl) {
+        try {
+            UrlSafetyValidator.validateFormat(targetUrl);
+        } catch (UnsafeUrlException e) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TARGET_URL", e.getMessage());
+        }
     }
 
     @Transactional(readOnly = true)

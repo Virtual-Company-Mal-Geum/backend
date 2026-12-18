@@ -10,6 +10,7 @@ import com.malgeum.geo.domain.domain.analysisjob.entity.AnalysisJob;
 import com.malgeum.geo.domain.domain.analysisjob.repository.AnalysisJobRepository;
 import com.malgeum.geo.domain.domain.order.entity.Order;
 import com.malgeum.geo.global.common.DataNotFoundException;
+import com.malgeum.geo.global.security.UnsafeUrlException;
 
 @Service
 @lombok.RequiredArgsConstructor
@@ -60,7 +61,8 @@ public class AnalysisJobService { //AnalysisJobService는 AnalysisJob 엔티티 
         AnalysisJob job = analysisJobRepository.findByOrderId(orderId)
                 .orElseThrow(() -> new DataNotFoundException("Order not found. id=" + orderId));
 
-        if (job.canRetry()) {
+        // 차단된 URL은 다시 시도해도 결과가 같으므로 바로 실패 처리한다.
+        if (job.canRetry() && !(e instanceof UnsafeUrlException)) {
             job.markRetryWait(e.getMessage(), LocalDateTime.now().plusSeconds(10));
             return;
         }
