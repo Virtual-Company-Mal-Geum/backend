@@ -7,7 +7,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 
@@ -22,6 +25,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.malgeum.geo.domain.domain.order.entity.Order.DomainStatus;
 import com.malgeum.geo.dto.ScrapedData;
+import com.malgeum.geo.global.security.UnsafeUrlException;
+import com.malgeum.geo.global.security.UrlSafetyValidator;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -29,6 +34,9 @@ import lombok.extern.slf4j.Slf4j;
 public class GeoScrapingServiceTest {
     // Spring Bean 주입 없이 순수 실제 객체로 테스트
     private final GeoScrapingService geoScrapingService = new GeoScrapingService();
+    // 로컬 HttpServer(127.0.0.1)로 검증하는 테스트 전용. 루프백만 허용하고 나머지 내부망 차단은 그대로다.
+    private final GeoScrapingService localScrapingService =
+            new GeoScrapingService(new UrlSafetyValidator(InetAddress::getAllByName, true));
 
     @Test
     @DisabledIfEnvironmentVariable(named = "CI", matches = "true")
@@ -130,7 +138,7 @@ public class GeoScrapingServiceTest {
         try {
             String url = "http://localhost:" + server.getAddress().getPort() + "/dynamic";
 
-            ScrapedData result = geoScrapingService.extractDataForAi(url, DomainStatus.ECOMMERCE);
+            ScrapedData result = localScrapingService.extractDataForAi(url, DomainStatus.ECOMMERCE);
 
             assertNotNull(result);
             assertThat(result.refinedHtmlText()).contains("THIS_TEXT_IS_RENDERED_BY_BROWSER_RUNTIME");
@@ -191,7 +199,8 @@ public class GeoScrapingServiceTest {
 
         try {
             String url = "http://localhost:" + server.getAddress().getPort() + "/sufficient";
-            GeoScrapingService spyService = spy(new GeoScrapingService());
+            GeoScrapingService spyService = spy(new GeoScrapingService(
+                    new UrlSafetyValidator(InetAddress::getAllByName, true)));
 
             ScrapedData result = spyService.extractDataForAi(url, DomainStatus.ECOMMERCE);
 
@@ -234,12 +243,119 @@ public class GeoScrapingServiceTest {
         try {
             String url = "http://localhost:" + server.getAddress().getPort() + "/shell";
 
-            ScrapedData result = geoScrapingService.extractDataForAi(url, DomainStatus.ECOMMERCE);
+            ScrapedData result = localScrapingService.extractDataForAi(url, DomainStatus.ECOMMERCE);
 
             assertNotNull(result);
             assertThat(result.refinedHtmlText()).contains("SHELL_FALLBACK_TEXT_RENDERED_BY_BROWSER_RUNTIME");
         } finally {
             server.stop(0);
         }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @DisplayName("file://·내부망 URL은 Jsoup도 Playwright도 시도하지 않고 차단한다.")
+    @CsvSource({
+            "file:///etc/passwd",
+            "file:///C:/Windows/win.ini",
+            "http://127.0.0.1/",
+            "http://localhost:8080/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://10.0.0.1/",
+            "http://100.100.100.100/",
+            "http://[::1]/",
+    })
+    void extractDataForAi_WhenUrlIsUnsafe_ShouldRejectWithoutFallback(String url) {
+        GeoScrapingService spyService = spy(new GeoScrapingService());
+
+        assertThatThrownBy(() -> spyService.extractDataForAi(url, DomainStatus.ECOMMERCE))
+                .isInstanceOf(UnsafeUrlException.class);
+        verify(spyService, never()).renderByPlaywright(anyString());
+    }
+
+    @Test
+    @DisplayName("Jsoup 경로에서 리다이렉트가 내부망을 가리키면 차단하고 Playwright로 폴백하지 않는다.")
+    void extractDataForAi_WhenRedirectPointsToInternalNetwork_ShouldRejectWithoutFallback() throws Exception {
+        HttpServer server = redirectServer("http://169.254.169.254/latest/meta-data/");
+        try {
+            String url = "http://localhost:" + server.getAddress().getPort() + "/redirect";
+            GeoScrapingService spyService = spy(new GeoScrapingService(
+                    new UrlSafetyValidator(InetAddress::getAllByName, true)));
+
+            assertThatThrownBy(() -> spyService.extractDataForAi(url, DomainStatus.ECOMMERCE))
+                    .isInstanceOf(UnsafeUrlException.class);
+            verify(spyService, never()).renderByPlaywright(anyString());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("Playwright 경로에서도 리다이렉트가 내부망을 가리키면 page.route에서 차단한다.")
+    void renderByPlaywright_WhenRedirectPointsToInternalNetwork_ShouldBlock() throws Exception {
+        HttpServer server = redirectServer("http://10.255.255.1/");
+        try {
+            String url = "http://localhost:" + server.getAddress().getPort() + "/redirect";
+
+            assertThatThrownBy(() -> localScrapingService.renderByPlaywright(url))
+                    .isInstanceOf(UnsafeUrlException.class);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("Playwright 경로에서 허용된 주소로의 리다이렉트는 정상적으로 따라가 최종 본문을 가져온다.")
+    void renderByPlaywright_WhenRedirectPointsToAllowedUrl_ShouldFollow() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+        int port = server.getAddress().getPort();
+        server.createContext("/start", exchange -> {
+            exchange.getResponseHeaders().add("Location", "/final/page");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        server.createContext("/final/page", exchange -> {
+            byte[] body = "<html><head><title>final</title></head><body><p>REDIRECTED_FINAL_BODY</p></body></html>"
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/html; charset=UTF-8");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(body);
+            }
+        });
+        server.start();
+        try {
+            String url = "http://localhost:" + port + "/start";
+
+            var doc = localScrapingService.renderByPlaywright(url);
+
+            assertThat(doc.text()).contains("REDIRECTED_FINAL_BODY");
+            // 상대 경로가 최종 URL 기준으로 풀리도록 <base>가 들어가 있어야 한다.
+            assertThat(doc.selectFirst("base").attr("href")).endsWith("/final/page");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("injectBaseHref는 <head> 바로 뒤에 <base>를 넣고, <head>가 없으면 맨 앞에 넣는다.")
+    void injectBaseHref_InsertsAfterHeadOrPrepends() {
+        assertThat(GeoScrapingService.injectBaseHref("<html><HEAD lang=\"ko\"><title>t</title></head></html>", "https://a.com/x"))
+                .isEqualTo("<html><HEAD lang=\"ko\"><base href=\"https://a.com/x\"><title>t</title></head></html>");
+        assertThat(GeoScrapingService.injectBaseHref("<p>hi</p>", "https://a.com/"))
+                .isEqualTo("<base href=\"https://a.com/\"><p>hi</p>");
+        // <header>를 <head>로 오인하지 않는다.
+        assertThat(GeoScrapingService.injectBaseHref("<header>h</header>", "https://a.com/"))
+                .startsWith("<base href=");
+    }
+
+    private HttpServer redirectServer(String location) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+        server.createContext("/redirect", exchange -> {
+            exchange.getResponseHeaders().add("Location", location);
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        server.start();
+        return server;
     }
 }
